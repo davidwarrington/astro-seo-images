@@ -53,7 +53,7 @@ export default function socialImages({
   launchOptions = {},
   routes: imageRoutes,
   size: imageSize = {
-    height: 600,
+    height: 630,
     width: 1200,
   },
 }: Config): AstroIntegration {

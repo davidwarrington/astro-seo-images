@@ -27,19 +27,18 @@
     "url": "https://github.com/davidwarrington/astro-seo-images/issues"
   },
   "license": "ISC",
-  "dependencies": {
-    "playwright": "^1.66.0"
-  },
   "devDependencies": {
     "@davidwarrington/eslint-config": "^2.7.5",
     "@davidwarrington/prettier-config": "^2.2.11",
     "@types/node": "^26.6.12",
     "astro": "^7.5.2",
     "eslint": "^10.17.0",
+    "playwright": "^1.66.0",
     "prettier": "^3.10.3",
     "typescript": "^6.0.3"
   },
   "peerDependencies": {
-    "astro": "^5.11.0 || ^6.0.0 || ^7.0.0"
+    "astro": "^7.0.0",
+    "playwright": "^1.66.0"
   }
 }

@@ -45,7 +45,7 @@ export default function socialImages({
         routes = resolvedRoutes;
       },
 
-      'astro:build:done': async ({ dir }) => {
+      'astro:build:done': async ({ dir, logger }) => {
         const routesToGenerate = routes.filter(route =>
           imageRoutes.includes(route.pattern),
         );
@@ -112,10 +112,25 @@ export default function socialImages({
           });
         });
 
+        const failedScreenshots: string[] = [];
+
+        cluster.on('taskerror', (error, file) => {
+          const message = error instanceof Error ? error.message : error;
+
+          failedScreenshots.push(file);
+          logger.error(`Failed to generate image for ${file}: ${message}`);
+        });
+
         filesToScreenshot.forEach(file => cluster.queue(file));
 
         await cluster.idle();
         await cluster.close();
+
+        if (failedScreenshots.length > 0) {
+          throw new Error(
+            `Failed to generate ${failedScreenshots.length} of ${filesToScreenshot.length} social images`,
+          );
+        }
       },
     },
   };

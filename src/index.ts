@@ -1,18 +1,12 @@
-import { readdirSync } from 'node:fs';
-import { basename, dirname, join, relative } from 'node:path';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AstroIntegration, IntegrationResolvedRoute } from 'astro';
 import { Cluster } from 'playwright-cluster';
 
-function readDirectoryRecursively(directory: string): string[] {
-  return readdirSync(directory, { withFileTypes: true }).flatMap(path => {
-    const fullPath = join(directory, path.name);
-    if (path.isDirectory()) {
-      return readDirectoryRecursively(fullPath);
-    }
+function getImagePath(file: string) {
+  const pathToPage = file.replace(/(\/index)?\.html$/, '');
 
-    return fullPath;
-  });
+  return `${pathToPage || '/index'}.png`;
 }
 
 function getUnique<T>(array: T[]) {
@@ -45,7 +39,7 @@ export default function socialImages({
         routes = resolvedRoutes;
       },
 
-      'astro:build:done': async ({ dir, logger }) => {
+      'astro:build:done': async ({ assets, dir, logger }) => {
         const routesToGenerate = routes.filter(route =>
           imageRoutes.includes(route.pattern),
         );
@@ -54,16 +48,10 @@ export default function socialImages({
           return;
         }
 
-        const distributionFiles = readDirectoryRecursively(dir.pathname)
-          .filter(file => basename(file) === 'index.html')
-          .map(file => `/${relative(dir.pathname, file)}`);
-
         const filesToScreenshot = getUnique(
-          routesToGenerate.flatMap(route =>
-            distributionFiles.filter(file =>
-              route.patternRegex.test(dirname(file)),
-            ),
-          ),
+          routesToGenerate
+            .flatMap(route => assets.get(route.pattern) ?? [])
+            .map(url => `/${relative(fileURLToPath(dir), fileURLToPath(url))}`),
         );
 
         if (filesToScreenshot.length === 0) {
@@ -102,9 +90,7 @@ export default function socialImages({
             waitUntil: 'networkidle',
           });
 
-          const directory = dirname(file);
-          const imagePath = directory === '/' ? '/index' : directory;
-          const fileUrl = new URL(`.${imagePath}.png`, dir);
+          const fileUrl = new URL(`.${getImagePath(file)}`, dir);
 
           await page.screenshot({
             path: fileURLToPath(fileUrl),

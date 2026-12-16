@@ -28,19 +28,19 @@
   },
   "license": "ISC",
   "dependencies": {
-    "playwright": "^1.53.2",
+    "playwright": "^1.66.0",
     "playwright-cluster": "^1.0.7"
   },
   "devDependencies": {
-    "@davidwarrington/eslint-config": "^2.3.2",
-    "@davidwarrington/prettier-config": "^2.2.3",
-    "@types/node": "^24.0.10",
-    "astro": "^5.11.0",
-    "eslint": "^9.30.1",
-    "prettier": "^3.6.2",
-    "typescript": "^5.8.3"
+    "@davidwarrington/eslint-config": "^2.7.5",
+    "@davidwarrington/prettier-config": "^2.2.11",
+    "@types/node": "^26.6.12",
+    "astro": "^7.5.2",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
+    "typescript": "^6.0.3"
   },
   "peerDependencies": {
-    "astro": "^5.11.0"
+    "astro": "^5.11.0 || ^6.0.0 || ^7.0.0"
   }
 }

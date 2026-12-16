@@ -1,5 +1,5 @@
 import { readdirSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AstroIntegration, IntegrationResolvedRoute } from 'astro';
 import { Cluster } from 'playwright-cluster';
@@ -54,9 +54,9 @@ export default function socialImages({
           return;
         }
 
-        const distributionFiles = readDirectoryRecursively(dir.pathname).map(
-          file => `/${relative(dir.pathname, file)}`,
-        );
+        const distributionFiles = readDirectoryRecursively(dir.pathname)
+          .filter(file => basename(file) === 'index.html')
+          .map(file => `/${relative(dir.pathname, file)}`);
 
         const filesToScreenshot = getUnique(
           routesToGenerate.flatMap(route =>
@@ -102,8 +102,12 @@ export default function socialImages({
             waitUntil: 'networkidle',
           });
 
+          const directory = dirname(file);
+          const imagePath = directory === '/' ? '/index' : directory;
+          const fileUrl = new URL(`.${imagePath}.png`, dir);
+
           await page.screenshot({
-            path: fileURLToPath(new URL(`.${dirname(file)}.png`, dir)),
+            path: fileURLToPath(fileUrl),
             type: 'png',
           });
         });

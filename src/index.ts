@@ -1,10 +1,35 @@
 import { statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AstroIntegration, IntegrationResolvedRoute } from 'astro';
-import { Cluster } from 'playwright-cluster';
+import type {
+  AstroIntegration,
+  AstroIntegrationLogger,
+  IntegrationResolvedRoute,
+} from 'astro';
+import {
+  chromium,
+  type Browser,
+  type LaunchOptions,
+  type ViewportSize,
+} from 'playwright';
 
 const ORIGIN = 'http://localhost';
+
+async function forEachConcurrently<Item>(
+  items: Item[],
+  concurrency: number,
+  callback: (item: Item) => Promise<void>,
+) {
+  const queue = items.values();
+
+  async function run() {
+    for (const item of queue) {
+      await callback(item);
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.max(1, concurrency) }, run));
+}
 
 function getImagePath(file: string) {
   const pathToPage = file.replace(/(\/index)?\.html$/, '');
@@ -12,26 +37,25 @@ function getImagePath(file: string) {
   return `${pathToPage || '/index'}.png`;
 }
 
-function getUnique<T>(array: T[]) {
+function getUnique<Item>(array: Item[]) {
   return [...new Set(array)];
 }
 
 interface Config {
+  concurrency?: number;
+  launchOptions?: LaunchOptions;
   routes: string[];
-  size?: {
-    height: number;
-    width: number;
-  };
-  puppeteerClusterOptions?: Parameters<(typeof Cluster)['launch']>[0];
+  size?: ViewportSize;
 }
 
 export default function socialImages({
+  concurrency = 10,
+  launchOptions = {},
   routes: imageRoutes,
   size: imageSize = {
     height: 600,
     width: 1200,
   },
-  puppeteerClusterOptions = {},
 }: Config): AstroIntegration {
   let base = '';
   let routes: IntegrationResolvedRoute[] = [];
@@ -66,64 +90,36 @@ export default function socialImages({
           return;
         }
 
-        const cluster: Cluster<string, void> = await Cluster.launch({
-          concurrency: Cluster.CONCURRENCY_CONTEXT,
-          maxConcurrency: 10,
-          playwrightOptions: {
-            headless: true,
-          },
-          ...puppeteerClusterOptions,
-        });
-
-        await cluster.task(async ({ page, data: file }) => {
-          await page.setViewportSize(imageSize);
-
-          await page.route(
-            url => url.origin === ORIGIN,
-            async route => {
-              const { pathname } = new URL(route.request().url());
-              const path = join(
-                fileURLToPath(dir),
-                decodeURIComponent(pathname.slice(base.length)),
-              );
-              const isFile =
-                pathname.startsWith(`${base}/`) &&
-                statSync(path, { throwIfNoEntry: false })?.isFile();
-
-              if (!isFile) {
-                logger.warn(`${file} requested a missing file: ${pathname}`);
-              }
-
-              await route.fulfill(isFile ? { path } : { status: 404 });
-            },
-          );
-
-          const pageUrl = new URL(ORIGIN);
-          pageUrl.pathname = `${base}${file}`;
-
-          await page.goto(pageUrl.href, { waitUntil: 'networkidle' });
-
-          const fileUrl = new URL(`.${getImagePath(file)}`, dir);
-
-          await page.screenshot({
-            path: fileURLToPath(fileUrl),
-            type: 'png',
-          });
-        });
-
+        const browser = await chromium.launch(launchOptions);
         const failedScreenshots: string[] = [];
 
-        cluster.on('taskerror', (error, file) => {
-          const message = error instanceof Error ? error.message : error;
+        try {
+          await forEachConcurrently(
+            filesToScreenshot,
+            concurrency,
+            async file => {
+              try {
+                await takeScreenshot({
+                  base,
+                  browser,
+                  dir,
+                  file,
+                  logger,
+                  viewport: imageSize,
+                });
+              } catch (error) {
+                const message = error instanceof Error ? error.message : error;
 
-          failedScreenshots.push(file);
-          logger.error(`Failed to generate image for ${file}: ${message}`);
-        });
-
-        filesToScreenshot.forEach(file => cluster.queue(file));
-
-        await cluster.idle();
-        await cluster.close();
+                failedScreenshots.push(file);
+                logger.error(
+                  `Failed to generate image for ${file}: ${message}`,
+                );
+              }
+            },
+          );
+        } finally {
+          await browser.close();
+        }
 
         if (failedScreenshots.length > 0) {
           throw new Error(
@@ -133,4 +129,58 @@ export default function socialImages({
       },
     },
   };
+}
+
+async function takeScreenshot({
+  base,
+  browser,
+  dir,
+  file,
+  logger,
+  viewport,
+}: {
+  base: string;
+  browser: Browser;
+  dir: URL;
+  file: string;
+  logger: AstroIntegrationLogger;
+  viewport: ViewportSize;
+}) {
+  const page = await browser.newPage({ viewport });
+
+  try {
+    await page.route(
+      url => url.origin === ORIGIN,
+      async route => {
+        const { pathname } = new URL(route.request().url());
+        const path = join(
+          fileURLToPath(dir),
+          decodeURIComponent(pathname.slice(base.length)),
+        );
+        const isFile =
+          pathname.startsWith(`${base}/`) &&
+          statSync(path, { throwIfNoEntry: false })?.isFile();
+
+        if (!isFile) {
+          logger.warn(`${file} requested a missing file: ${pathname}`);
+        }
+
+        await route.fulfill(isFile ? { path } : { status: 404 });
+      },
+    );
+
+    const pageUrl = new URL(ORIGIN);
+    pageUrl.pathname = `${base}${file}`;
+
+    await page.goto(pageUrl.href, { waitUntil: 'networkidle' });
+
+    const fileUrl = new URL(`.${getImagePath(file)}`, dir);
+
+    await page.screenshot({
+      path: fileURLToPath(fileUrl),
+      type: 'png',
+    });
+  } finally {
+    await page.close();
+  }
 }

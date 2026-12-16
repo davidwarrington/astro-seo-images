@@ -28,8 +28,7 @@
   },
   "license": "ISC",
   "dependencies": {
-    "playwright": "^1.66.0",
-    "playwright-cluster": "^1.0.7"
+    "playwright": "^1.66.0"
   },
   "devDependencies": {
     "@davidwarrington/eslint-config": "^2.7.5",

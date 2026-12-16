@@ -1,7 +1,10 @@
+import { statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AstroIntegration, IntegrationResolvedRoute } from 'astro';
 import { Cluster } from 'playwright-cluster';
+
+const ORIGIN = 'http://localhost';
 
 function getImagePath(file: string) {
   const pathToPage = file.replace(/(\/index)?\.html$/, '');
@@ -30,11 +33,16 @@ export default function socialImages({
   },
   puppeteerClusterOptions = {},
 }: Config): AstroIntegration {
+  let base = '';
   let routes: IntegrationResolvedRoute[] = [];
 
   return {
     name: 'astro-social-images',
     hooks: {
+      'astro:config:done': async ({ config }) => {
+        base = config.base.replace(/\/$/, '');
+      },
+
       'astro:routes:resolved': async ({ routes: resolvedRoutes }) => {
         routes = resolvedRoutes;
       },
@@ -68,27 +76,32 @@ export default function socialImages({
         });
 
         await cluster.task(async ({ page, data: file }) => {
-          const fullPath = join(dir.pathname, file);
-
           await page.setViewportSize(imageSize);
 
-          page.route('**/*', route => {
-            const request = route.request();
-            const resourceType = request.resourceType();
-            const url = new URL(request.url());
+          await page.route(
+            url => url.origin === ORIGIN,
+            async route => {
+              const { pathname } = new URL(route.request().url());
+              const path = join(
+                fileURLToPath(dir),
+                decodeURIComponent(pathname.slice(base.length)),
+              );
+              const isFile =
+                pathname.startsWith(`${base}/`) &&
+                statSync(path, { throwIfNoEntry: false })?.isFile();
 
-            if (resourceType === 'document') {
-              route.continue();
-            } else {
-              route.continue({
-                url: join('file://', dir.pathname, url.pathname),
-              });
-            }
-          });
+              if (!isFile) {
+                logger.warn(`${file} requested a missing file: ${pathname}`);
+              }
 
-          await page.goto(`file://${fullPath}`, {
-            waitUntil: 'networkidle',
-          });
+              await route.fulfill(isFile ? { path } : { status: 404 });
+            },
+          );
+
+          const pageUrl = new URL(ORIGIN);
+          pageUrl.pathname = `${base}${file}`;
+
+          await page.goto(pageUrl.href, { waitUntil: 'networkidle' });
 
           const fileUrl = new URL(`.${getImagePath(file)}`, dir);
 
